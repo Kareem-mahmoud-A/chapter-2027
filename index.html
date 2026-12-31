@@ -37,11 +37,11 @@ section:not(.hero){border-top:1px solid rgba(210,180,124,.09)}.section-label{fon
   <div class="countdown" id="countdown">--:--:--</div>
   <div class="count-labels"><span>HOURS</span><span>MINUTES</span><span>SECONDS</span></div>
   <div class="date-line">01 · 01 · 2027</div>
-  <button class="sound-button" id="music-start" type="button" aria-pressed="false">♫　شغّلي الموسيقى الهادية</button>
+  
   <div class="gate-foot">A little moment, just for you.</div>
  </div>
 </div>
-<button class="sound-toggle" id="music-toggle" type="button" aria-label="تشغيل أو إيقاف الموسيقى" aria-pressed="false" hidden>♫</button>
+
 <main id="story">
  <section class="hero">
   <div class="wrap">
@@ -102,22 +102,28 @@ section:not(.hero){border-top:1px solid rgba(210,180,124,.09)}.section-label{fon
 const target=new Date('2027-01-01T00:00:00+02:00').getTime();
 const gate=document.getElementById('gate'),count=document.getElementById('countdown');
 let opened=false,ctx=null,master=null,musicOn=false,notes=[];
-function reveal(){if(opened)return;opened=true;document.body.classList.add('open');gate.classList.add('is-gone');document.getElementById('music-toggle').hidden=false;setTimeout(()=>gate.remove(),1600);document.querySelectorAll('.fade').forEach((el,i)=>setTimeout(()=>el.classList.add('seen'),Math.min(i*90,1100)));}
+function reveal(){if(opened)return;opened=true;document.body.classList.add('open');gate.classList.add('is-gone');setTimeout(()=>gate.remove(),1600);document.querySelectorAll('.fade').forEach((el,i)=>setTimeout(()=>el.classList.add('seen'),Math.min(i*90,1100)));}
 function tick(){const left=target-Date.now();if(left<=0){count.textContent='00:00:00';reveal();return;}const h=Math.floor(left/3600000),m=Math.floor(left%3600000/60000),s=Math.floor(left%60000/1000);count.textContent=[h,m,s].map(v=>String(v).padStart(2,'0')).join(':');}
 tick();const timer=setInterval(()=>{tick();if(opened)clearInterval(timer)},250);
 if(Date.now()>=target)reveal();
-function startMusic(){
- if(musicOn)return;
+async function startMusic(){
+ if(musicOn)return true;
  const AC=window.AudioContext||window.webkitAudioContext;
- if(!AC)return;
- ctx=new AC();
- master=ctx.createGain();
- master.gain.value=.0001;
- master.connect(ctx.destination);
- const now=ctx.currentTime;
- master.gain.setTargetAtTime(.035,now,1.8);
+ if(!AC)return false;
+ if(!ctx){
+  ctx=new AC();
+  master=ctx.createGain();
+  master.gain.value=.0001;
+  master.connect(ctx.destination);
+ }
+ let ready=ctx.state==="running";
+ if(!ready){try{ready=await Promise.race([ctx.resume().then(()=>true).catch(()=>false),new Promise(resolve=>setTimeout(()=>resolve(false),500))]);}catch{ready=false;}}
+ if(!ready||ctx.state!=="running"||musicOn)return false;
  const progression=[[146.83,220,293.66],[130.81,196,261.63],[110,164.81,220],[123.47,185,246.94]];
- progression.forEach((chord,i)=>{
+ function scheduleProgression(){
+  const now=ctx.currentTime;
+  master.gain.setTargetAtTime(.035,now,1.8);
+  progression.forEach((chord,i)=>{
   chord.forEach((freq,j)=>{
    const osc=ctx.createOscillator();
    const gain=ctx.createGain();
@@ -134,14 +140,25 @@ function startMusic(){
    osc.stop(start+11);
   });
  });
+ }
+ scheduleProgression();
+ setInterval(scheduleProgression,28000);
  musicOn=true;
- document.getElementById('music-start').setAttribute('aria-pressed','true');
- document.getElementById('music-start').textContent='♫　الموسيقى شغّالة';
- document.getElementById('music-toggle').setAttribute('aria-pressed','true');
+ return true;
 }
-function stopMusic(){if(!ctx||!musicOn)return;master.gain.setTargetAtTime(.0001,ctx.currentTime,.25);musicOn=false;document.getElementById('music-toggle').setAttribute('aria-pressed','false');document.getElementById('music-start').setAttribute('aria-pressed','false');document.getElementById('music-start').textContent='♫　تشغيل الموسيقى الهادية';}
-document.getElementById('music-start').addEventListener('click',()=>{if(musicOn)stopMusic();else startMusic()});
-document.getElementById('music-toggle').addEventListener('click',()=>{if(musicOn)stopMusic();else startMusic()});
+let musicAttempting=false;
+const musicEvents=['pointerdown','touchstart','wheel','scroll','keydown','click'];
+async function attemptMusic(){
+ if(musicOn||musicAttempting)return;
+ musicAttempting=true;
+ const started=await startMusic();
+ musicAttempting=false;
+ if(started)musicEvents.forEach(type=>removeEventListener(type,attemptMusic));
+}
+musicEvents.forEach(type=>addEventListener(type,attemptMusic,{passive:true}));
+attemptMusic();
+
+
 const canvas=document.getElementById('stars'),c=canvas.getContext('2d');let stars=[];
 function resize(){const d=Math.min(devicePixelRatio||1,2);canvas.width=innerWidth*d;canvas.height=innerHeight*d;canvas.style.width=innerWidth+'px';canvas.style.height=innerHeight+'px';c.setTransform(d,0,0,d,0,0);stars=Array.from({length:innerWidth<600?45:85},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:.3+Math.random()*1.2,a:.15+Math.random()*.55,p:Math.random()*6.28,v:.003+Math.random()*.008}));}
 function draw(){c.clearRect(0,0,innerWidth,innerHeight);stars.forEach(s=>{s.p+=s.v;c.globalAlpha=s.a*(.65+.35*Math.sin(s.p));c.fillStyle='#e9d5ad';c.beginPath();c.arc(s.x,s.y,s.r,0,Math.PI*2);c.fill()});c.globalAlpha=1;if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(draw);}
